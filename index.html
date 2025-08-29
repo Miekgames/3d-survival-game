@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>3D Survival Game</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    #info {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      color: #fff;
+      font-family: sans-serif;
+      z-index: 1;
+    }
+  </style>
+</head>
+<body>
+  <div id="info">Move with WASD, rotate with arrow keys, click to chop trees.</div>
+  <!-- Include the Three.js library from a CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.159.0/three.min.js"></script>
+  <script>
+    // Set up the basic scene, camera and renderer
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0xa0a0a0, 10, 200);
+    const camera = new THREE.PerspectiveCamera(
+      75,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      1000
+    );
+    // Start the player slightly above the ground
+    camera.position.set(0, 2, 5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // Add some lights
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6);
+    hemiLight.position.set(0, 200, 0);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(-3, 10, -10);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // Create the ground
+    const groundGeo = new THREE.PlaneGeometry(500, 500);
+    const groundMat = new THREE.MeshLambertMaterial({ color: 0x228b22 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // Helper function to create a single tree at a given position
+    function createTree(x, z) {
+      const tree = new THREE.Group();
+      // trunk
+      const trunkGeo = new THREE.CylinderGeometry(0.3, 0.5, 3);
+      const trunkMat = new THREE.MeshLambertMaterial({ color: 0x8b4513 });
+      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+      trunk.position.y = 1.5;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      tree.add(trunk);
+      // leaves
+      const leavesGeo = new THREE.ConeGeometry(1.5, 3, 8);
+      const leavesMat = new THREE.MeshLambertMaterial({ color: 0x006400 });
+      const leaves = new THREE.Mesh(leavesGeo, leavesMat);
+      leaves.position.y = 4;
+      leaves.castShadow = true;
+      leaves.receiveShadow = true;
+      tree.add(leaves);
+      // mark this group as a tree for easy removal later
+      tree.userData.isTree = true;
+      tree.position.set(x, 0, z);
+      scene.add(tree);
+      return tree;
+    }
+
+    // Generate a forest of trees
+    const trees = [];
+    for (let i = 0; i < 30; i++) {
+      const x = (Math.random() - 0.5) * 100;
+      const z = (Math.random() - 0.5) * 100;
+      trees.push(createTree(x, z));
+    }
+
+    // Track key presses for movement and rotation
+    const keys = {};
+    document.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+    });
+    document.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    // Player yaw rotation (in the Y axis)
+    let yaw = 0;
+
+    // Handle window resizing
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Click handler to chop down nearby trees
+    document.addEventListener('click', () => {
+      // Cast a ray forward from the camera to see if it hits a tree within range
+      const raycaster = new THREE.Raycaster();
+      // Forward vector relative to current yaw
+      const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(
+        new THREE.Vector3(0, 1, 0),
+        yaw
+      ).normalize();
+      raycaster.set(camera.position, forward);
+      // Intersect with the tree groups (traverse children for geometry)
+      const intersects = raycaster.intersectObjects(trees, true);
+      if (intersects.length > 0) {
+        // Find the parent group marked as a tree
+        let obj = intersects[0].object;
+        while (obj && !obj.userData.isTree) {
+          obj = obj.parent;
+        }
+        if (obj && obj.userData.isTree) {
+          scene.remove(obj);
+          const idx = trees.indexOf(obj);
+          if (idx > -1) trees.splice(idx, 1);
+        }
+      }
+    });
+
+    // Main animation loop
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Handle rotation via left/right arrows
+      if (keys['ArrowLeft']) yaw += 0.03;
+      if (keys['ArrowRight']) yaw -= 0.03;
+
+      // Movement speed
+      const speed = 0.2;
+      let moveX = 0;
+      let moveZ = 0;
+      // Determine movement in local camera axes
+      if (keys['KeyW']) moveZ -= speed;
+      if (keys['KeyS']) moveZ += speed;
+      if (keys['KeyA']) moveX -= speed;
+      if (keys['KeyD']) moveX += speed;
+      // Convert local movement into world coordinates using yaw
+      if (moveX !== 0 || moveZ !== 0) {
+        const sin = Math.sin(yaw);
+        const cos = Math.cos(yaw);
+        const worldX = moveX * cos - moveZ * sin;
+        const worldZ = moveX * sin + moveZ * cos;
+        camera.position.x += worldX;
+        camera.position.z += worldZ;
+      }
+      // Update camera rotation
+      camera.rotation.y = yaw;
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
